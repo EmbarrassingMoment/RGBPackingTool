@@ -166,6 +166,10 @@ namespace TextureChannelPackerUtils
      * formats beforehand (see ExtractChannelToG8), so a grayscale mask assigned to the Alpha
      * slot still packs its luminance.
      *
+     * Conversion to 8-bit: 8-bit formats are read as is, 16-bit integer formats keep their high
+     * byte (so a value widened from 8-bit as v * 257 reads back as v), and float formats are
+     * scaled by 255 and clamped to 0-255.
+     *
      * @return False if the source format is unsupported (Visitor is then not called).
      */
     template <typename FVisitor>
@@ -198,6 +202,26 @@ namespace TextureChannelPackerUtils
             Visitor([Pixels](int64 PixelIndex, int32 Channel) -> uint8
             {
                 return Channel == 3 ? (uint8)255 : (uint8)(Pixels[PixelIndex] >> 8);
+            });
+            return true;
+        }
+        case TSF_RGBA16:
+        {
+            // 16-bit integer RGBA (e.g. a 16-bit color PNG or TIFF), stored in R, G, B, A order.
+            const uint16* Pixels = (const uint16*)Src;
+            Visitor([Pixels](int64 PixelIndex, int32 Channel) -> uint8
+            {
+                return (uint8)(Pixels[PixelIndex * 4 + Channel] >> 8);
+            });
+            return true;
+        }
+        case TSF_RGBA16F:
+        {
+            // Half-float RGBA (e.g. an EXR), stored in R, G, B, A order.
+            const FFloat16* Pixels = (const FFloat16*)Src;
+            Visitor([Pixels](int64 PixelIndex, int32 Channel) -> uint8
+            {
+                return (uint8)FMath::Clamp<float>((float)Pixels[PixelIndex * 4 + Channel] * 255.0f, 0.0f, 255.0f);
             });
             return true;
         }

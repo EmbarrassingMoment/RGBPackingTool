@@ -128,7 +128,7 @@ struct FTextureProcessResult
 
 2.  **処理 (並列スレッド)**
     -   `ParallelFor` を使用して、全4チャンネルに対して `ProcessTextureSourceData` を並行して実行します。
-    -   **チャンネル抽出**: `ExtractChannelToG8` が `VisitChannelSampler` を通してロック中のミップから選択チャンネルを直接読み出し（行ごとに1タスク、内側は素直なループ）、1バイト/ピクセルのバッファを生成します。`TSF_BGRA8` (選択したソースチャンネル、デフォルトは Red), `TSF_G8` (グレースケール), `TSF_G16` (16bit グレースケール), および Float 形式 (`TSF_R16F`, `TSF_R32F`, `TSF_RGBA32F`) をサポートします。すべて 8bit `uint8` に変換されます。
+    -   **チャンネル抽出**: `ExtractChannelToG8` が `VisitChannelSampler` を通してロック中のミップから選択チャンネルを直接読み出し（行ごとに1タスク、内側は素直なループ）、1バイト/ピクセルのバッファを生成します。`TSF_BGRA8` (選択したソースチャンネル、デフォルトは Red), `TSF_RGBA16` (16bit カラー), `TSF_G8` (グレースケール), `TSF_G16` (16bit グレースケール), および Float 形式 (`TSF_R16F`, `TSF_RGBA16F`, `TSF_R32F`, `TSF_RGBA32F`) をサポートします。すべて 8bit `uint8` に変換されます。16bit の整数形式は上位バイトを残し、Float 形式は 255 倍して 0〜255 にクランプします。
     -   **リサイズ**: 入力解像度が `TargetWidth` や `TargetHeight` と異なる場合、抽出済みの 8bit チャンネルを `FImageCore::ResizeImage`（Box フィルタ、マルチスレッド）でリサイズします。フィルタはチャンネルごとに独立な線形演算なので抽出後にリサイズしても結果は同一で、4チャンネルを `FColor` のままリサイズする場合の 1/4 の計算量で済みます。
     -   空のスロット（またはサポート外フォーマット）は空の結果を返し、再構築ステップがスロットのデフォルト値（R/G/B は 0、Alpha は 255）で埋めます。
     -   4つの結果が揃った時点でソースのロックを解放します。
