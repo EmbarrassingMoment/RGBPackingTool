@@ -170,10 +170,39 @@ MyOption.CompressionSetting = TC_HDR; // 適用する TextureCompressionSettings
 MyOption.DisplayNameEn = TEXT("My New Setting");
 MyOption.DisplayNameJa = TEXT("新しい設定");
 ```
-これ以外の変更は不要です。ドロップダウンはこの一覧から作られ、ヘッドレスの呼び出し側も `InternalName` で指定できます（`"compression": "MyNewSetting"`）。
+ドロップダウンはこの一覧から作られ、ヘッドレスの呼び出し側も `InternalName` で指定できます（`"compression": "MyNewSetting"`）。`TextureChannelPacker.Core.Compression` テストは選択肢の一覧と順序をそのまま検証しているので、その期待値にも追加してください（[テスト](#テスト) を参照）。
 
 ### 新しい入力フォーマットのサポート
-`TextureChannelPackerShared.h` の `VisitChannelSampler` に case を追加し、追加の `ETextureSourceFormat` 型 (例: `TSF_BC1`) を処理できるようにします。パック・アンパックの両パスが自動的にこれを利用します。
+`TextureChannelPackerShared.h` の `VisitChannelSampler` に case を追加し、追加の `ETextureSourceFormat` 型 (例: `TSF_BC1`) を処理できるようにします。パック・アンパックの両パスが自動的にこれを利用します。`TextureChannelPacker.Core.Formats` にならって、その形式からのパックとアンパックのテストも追加してください。`Core.FormatsUnsupported` は未対応形式の例として `TSF_BGRE8` を使っているので、この形式に対応する場合は別の形式に変えてください。
 
 ### ローカリゼーション (多言語対応)
 モジュールは `LOCTEXT_NAMESPACE` とヘルパー関数 `GetLocalizedMessage` を使用して、英語と日本語をサポートしています。新しいユーザー向けの文字列はすべて、このパターンを使用してバイリンガルサポートを維持する必要があります。
+
+## テスト
+
+自動テストは `Private/Tests/` にあり、`WITH_DEV_AUTOMATION_TESTS` が有効なとき（エディタの Development ビルドなど）だけコンパイルされます。リポジトリのルートから、次のコマンドでヘッドレス実行できます。
+
+```
+<UE>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe RGBPackingTool/RGBPackingTool.uproject -ExecCmds="Automation RunTests TextureChannelPacker; Quit" -TestExit="Automation Test Queue Empty" -unattended -nopause -nosplash -NullRHI -nosound -stdout
+```
+
+`RunTests TextureChannelPacker.Core` とすると、コアのテストだけを実行します。ログにはテストごとに `Test Completed. Result={Success}` の行が出ます。失敗したテストは `Result={Fail}` となり、その後に失敗したアサーションが続きます。
+
+テスト名はすべて `TextureChannelPacker.` で始まります。
+
+| テスト | ファイル | 検証内容 |
+|---|---|---|
+| `Core.Pack`、`Core.Unpack`、`Core.Validation`、`Core.Formats` | `TextureChannelPackerCoreTest.cpp` | パックとアンパックの出力、ドライラン、入力の検証、`RGBA16` / `RGBA16F` の入力 |
+| `Core.FormatsSingleChannel`、`Core.FormatsRGBA32F`、`Core.FormatsUnsupported`、`Core.Resize`、`Core.Utilities` | `TextureChannelPackerFormatTest.cpp` | そのほかの入力形式、未対応の形式、リサイズ、共有ヘルパー |
+| `Core.Overwrite`、`Core.Naming`、`Core.Compression` | `TextureChannelPackerOutputTest.cpp` | 上書きポリシー、出力名、圧縮設定と sRGB |
+| `Core.Presets`、`Library` | `TextureChannelPackerPresetTest.cpp` | プリセットとその JSON ファイル、`UTextureChannelPackerLibrary` |
+| `Commandlet` | `TextureChannelPackerCommandletTest.cpp` | ジョブの解釈、結果ファイル、終了コード、`-DryRun` |
+| `Perf.Pack` | `TextureChannelPackerPerfTest.cpp` | パック処理とプレビューの所要時間の計測（`-TCPPerfIterations=N`） |
+
+テストを書くとき・変えるときの注意点:
+
+*   **後片付け**: テストは小さな一時テクスチャを使い、出力は `/Game/TCPCoreTest` にメモリ上だけ作ります（`bSave = false` かドライラン）。アセットは保存されません。例外は `Core.Presets` で、`Saved/TextureChannelPacker/Presets/TCPAutomationTest_User.json` を書いて最後に消します。このファイルがすでにある場合は、触らずにテストを失敗させます。`Commandlet` はジョブファイルと結果ファイルを自動テスト用の一時フォルダに作り、最後に消します。
+*   **共有ヘルパー**: `MakeTexture`、`ReadSourceBytes`、`ReleaseOutputs` などのヘルパーは、`TextureChannelPackerTestUtils.h` の名前空間 `TextureChannelPackerTests` にあります。新しいヘルパーもここに追加してください。ユニティビルドではテストファイルがまとめてコンパイルされるため、ファイルごとの無名名前空間に同じ名前のヘルパーがあると衝突します。
+*   **正確な期待値**: 出力の全バイトが事前に計算できる入力を使い、全バイトを比較しています。
+*   **一覧を固定しているテスト**: `Core.Compression` は圧縮設定の選択肢を、`Core.Presets` は 3 つの組み込みプリセットをそのまま検証し、`Core.FormatsUnsupported` は未対応形式として `TSF_BGRE8` を使っています。これらの一覧を変えたときはテストも更新してください。
+*   **sRGB**: `TC_Masks` ではエンジン自身が（`PostEditChange` の中で）sRGB をオフにするため、プラグインの `SRGB = false` がなくても Masks の出力の sRGB チェックは通ります。`SRGB = false` の抜けを検出するのは、`Core.Compression`（Grayscale と Default）と `Core.Unpack`（Grayscale）のチェックです。

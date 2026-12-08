@@ -170,10 +170,39 @@ MyOption.CompressionSetting = TC_HDR; // The TextureCompressionSettings enum to 
 MyOption.DisplayNameEn = TEXT("My New Setting");
 MyOption.DisplayNameJa = TEXT("新しい設定");
 ```
-No further changes are needed: the dropdown is built from this list, and headless callers can select the option by its `InternalName` (`"compression": "MyNewSetting"`).
+The dropdown is built from this list, and headless callers can select the option by its `InternalName` (`"compression": "MyNewSetting"`). The `TextureChannelPacker.Core.Compression` test checks the exact list and order, so add the option to its expected values too (see [Testing](#testing)).
 
 ### Supporting New Input Formats
-Add a case to `VisitChannelSampler` in `TextureChannelPackerShared.h` to handle additional `ETextureSourceFormat` types (e.g., `TSF_BC1`). Both the pack and unpack paths pick it up automatically.
+Add a case to `VisitChannelSampler` in `TextureChannelPackerShared.h` to handle additional `ETextureSourceFormat` types (e.g., `TSF_BC1`). Both the pack and unpack paths pick it up automatically. Add a test that packs from and unpacks the format, as `TextureChannelPacker.Core.Formats` does. `Core.FormatsUnsupported` uses `TSF_BGRE8` as its unsupported format, so switch it to another format if you add support for that one.
 
 ### Localization
 The module uses `LOCTEXT_NAMESPACE` and a helper function `GetLocalizedMessage` to support English and Japanese. All new user-facing strings should use this pattern to maintain bilingual support.
+
+## Testing
+
+The automation tests live in `Private/Tests/` and compile only when `WITH_DEV_AUTOMATION_TESTS` is set (for example, in editor Development builds). Run them headless from the repository root:
+
+```
+<UE>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe RGBPackingTool/RGBPackingTool.uproject -ExecCmds="Automation RunTests TextureChannelPacker; Quit" -TestExit="Automation Test Queue Empty" -unattended -nopause -nosplash -NullRHI -nosound -stdout
+```
+
+`RunTests TextureChannelPacker.Core` runs only the core tests. The log has a `Test Completed. Result={Success}` line per test; a failed test reports `Result={Fail}` followed by its failing assertions.
+
+All test names start with `TextureChannelPacker.`:
+
+| Test | File | Covers |
+|---|---|---|
+| `Core.Pack`, `Core.Unpack`, `Core.Validation`, `Core.Formats` | `TextureChannelPackerCoreTest.cpp` | Pack and unpack output, dry runs, input validation, `RGBA16` / `RGBA16F` sources |
+| `Core.FormatsSingleChannel`, `Core.FormatsRGBA32F`, `Core.FormatsUnsupported`, `Core.Resize`, `Core.Utilities` | `TextureChannelPackerFormatTest.cpp` | The other source formats, an unsupported format, resizing, the shared helpers |
+| `Core.Overwrite`, `Core.Naming`, `Core.Compression` | `TextureChannelPackerOutputTest.cpp` | Overwrite policies, output names, compression and sRGB |
+| `Core.Presets`, `Library` | `TextureChannelPackerPresetTest.cpp` | Presets and their JSON files, `UTextureChannelPackerLibrary` |
+| `Commandlet` | `TextureChannelPackerCommandletTest.cpp` | Job parsing, the result file, exit codes, `-DryRun` |
+| `Perf.Pack` | `TextureChannelPackerPerfTest.cpp` | Timing of the pack pipeline and the preview (`-TCPPerfIterations=N`) |
+
+Notes for writing and changing tests:
+
+*   **No leftovers**: The tests build small transient textures and create their outputs under `/Game/TCPCoreTest` in memory only (`bSave = false` or a dry run), so no asset is saved. `Core.Presets` is the exception: it writes `Saved/TextureChannelPacker/Presets/TCPAutomationTest_User.json` and deletes it again, and if that file already exists it fails without touching it. `Commandlet` writes its job and result files to the automation transient folder and deletes them.
+*   **Shared helpers**: `MakeTexture`, `ReadSourceBytes`, `ReleaseOutputs` and the other helpers are in `TextureChannelPackerTestUtils.h`, in the `TextureChannelPackerTests` namespace. Add new helpers there: unity builds compile the test files together, so same-named helpers in each file's anonymous namespace collide.
+*   **Exact values**: Inputs are chosen so every output byte is known in advance, and the tests compare every byte.
+*   **Pinned lists**: `Core.Compression` checks the exact compression options, `Core.Presets` the three built-in presets, and `Core.FormatsUnsupported` uses `TSF_BGRE8` as an unsupported format. Update them when you change those lists.
+*   **sRGB**: The engine turns sRGB off by itself for `TC_Masks` (in `PostEditChange`), so an sRGB check on a Masks output passes even without the plugin's `SRGB = false`. The checks that catch a missing `SRGB = false` are in `Core.Compression` (Grayscale, Default) and `Core.Unpack` (Grayscale).
