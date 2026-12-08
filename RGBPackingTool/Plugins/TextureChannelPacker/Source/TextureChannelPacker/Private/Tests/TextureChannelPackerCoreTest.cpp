@@ -4,11 +4,9 @@
 
 #include "TextureChannelPackerCore.h"
 #include "TextureChannelPackerShared.h"
+#include "TextureChannelPackerTestUtils.h"
 #include "Engine/Texture2D.h"
 #include "Math/Float16.h"
-#include "TextureCompiler.h"
-#include "UObject/Package.h"
-#include "UObject/UObjectGlobals.h"
 #include "UObject/StrongObjectPtr.h"
 
 /**
@@ -28,85 +26,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerCoreValidationTest, "Textu
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerCoreFormatsTest, "TextureChannelPacker.Core.Formats",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-namespace
-{
-    constexpr int32 TestSize = 4;
-    constexpr int32 TestPixels = TestSize * TestSize;
-    const TCHAR* const TestOutputPath = TEXT("/Game/TCPCoreTest");
-
-    /** Creates a transient TestSize x TestSize texture in Format; Writer fills the locked mip 0. */
-    UTexture2D* MakeTexture(const TCHAR* Name, ETextureSourceFormat Format, TFunctionRef<void(uint8*)> Writer)
-    {
-        UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName(Name)), RF_Transient);
-        Texture->Source.Init(TestSize, TestSize, 1, 1, Format);
-
-        uint8* Data = Texture->Source.LockMip(0);
-        if (Data)
-        {
-            Writer(Data);
-        }
-        Texture->Source.UnlockMip(0);
-        return Texture;
-    }
-
-    /** Creates a transient TestSize x TestSize BGRA8 texture; PixelFn gives the color of each pixel index. */
-    UTexture2D* MakeBGRA8Texture(const TCHAR* Name, TFunctionRef<FColor(int32)> PixelFn)
-    {
-        return MakeTexture(Name, TSF_BGRA8, [&PixelFn](uint8* Data)
-        {
-            for (int32 Index = 0; Index < TestPixels; ++Index)
-            {
-                const FColor Color = PixelFn(Index);
-                Data[Index * 4 + 0] = Color.B;
-                Data[Index * 4 + 1] = Color.G;
-                Data[Index * 4 + 2] = Color.R;
-                Data[Index * 4 + 3] = Color.A;
-            }
-        });
-    }
-
-    UTexture2D* FindOutput(const FString& ObjectPath)
-    {
-        return FindObject<UTexture2D>(nullptr, *ObjectPath);
-    }
-
-    /** Copies the mip-0 source bytes of Texture; empty if Texture is null or cannot be locked. */
-    TArray<uint8> ReadSourceBytes(UTexture2D* Texture)
-    {
-        TArray<uint8> Bytes;
-        if (Texture)
-        {
-            if (const uint8* Data = Texture->Source.LockMipReadOnly(0))
-            {
-                Bytes.Append(Data, (int32)Texture->Source.CalcMipSize(0));
-                Texture->Source.UnlockMip(0);
-            }
-        }
-        return Bytes;
-    }
-
-    /** Releases output assets created by a test so reruns start clean. */
-    void ReleaseOutputs(const TArray<FString>& ObjectPaths)
-    {
-        FTextureCompilingManager::Get().FinishAllCompilation();
-        for (const FString& ObjectPath : ObjectPaths)
-        {
-            UTexture2D* Texture = FindOutput(ObjectPath);
-            if (!Texture)
-            {
-                continue;
-            }
-            UPackage* Package = Texture->GetPackage();
-            Texture->RemoveFromRoot();
-            Texture->ClearFlags(RF_Standalone | RF_Public);
-            Texture->MarkAsGarbage();
-            Package->ClearFlags(RF_Standalone);
-            Package->SetDirtyFlag(false);
-            Package->MarkAsGarbage();
-        }
-        CollectGarbage(RF_NoFlags);
-    }
-}
+using namespace TextureChannelPackerTests;
 
 bool FTextureChannelPackerCorePackTest::RunTest(const FString& Parameters)
 {
@@ -229,6 +149,9 @@ bool FTextureChannelPackerCoreUnpackTest::RunTest(const FString& Parameters)
         }
         TestEqual(TEXT("Output is G8"), (int32)Output->Source.GetFormat(), (int32)TSF_G8);
         TestEqual(TEXT("Output uses Grayscale compression"), (int32)Output->CompressionSettings, (int32)TC_Grayscale);
+        // A new texture starts as sRGB, and the engine does not turn it off for Grayscale
+        // compression, so this checks the unpacker's own setting.
+        TestFalse(TEXT("Unpacked output is linear"), (bool)Output->SRGB);
         if (const uint8* Bytes = Output->Source.LockMipReadOnly(0))
         {
             bool bAllMatch = true;
