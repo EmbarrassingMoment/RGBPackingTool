@@ -6,12 +6,16 @@
 #include "TextureChannelPackerTestUtils.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Texture2D.h"
+#include "Misc/ScopeExit.h"
+#include "TextureCompiler.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 /**
  * Output assets of the core pipeline: overwrite policies for pack and unpack, output naming,
- * and compression settings. Uses tiny transient inputs and never saves to disk.
+ * compression settings, and how long unsaved outputs stay in memory. Uses tiny transient inputs
+ * and never saves to disk.
  *
  * Run headless with "Automation RunTests TextureChannelPacker.Core" (see TextureChannelPackerCoreTest.cpp).
  */
@@ -20,6 +24,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerOverwriteTest, "TextureCha
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerNamingTest, "TextureChannelPacker.Core.Naming",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerCompressionTest, "TextureChannelPacker.Core.Compression",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerLifetimeTest, "TextureChannelPacker.Core.Lifetime",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 using namespace TextureChannelPackerTests;
@@ -321,6 +327,83 @@ bool FTextureChannelPackerCompressionTest::RunTest(const FString& Parameters)
     }
 
     ReleaseOutputs(CreatedPaths);
+    return true;
+}
+
+bool FTextureChannelPackerLifetimeTest::RunTest(const FString& Parameters)
+{
+    using namespace TextureChannelPackerCore;
+
+    // Every channel varies, so the unpack writes four outputs.
+    TStrongObjectPtr<UTexture2D> Input(MakeBGRA8Texture(TEXT("T_LifetimeTest_Input"), [](int32 i)
+    {
+        return FColor((uint8)(i * 4), (uint8)(i * 5), (uint8)(i * 6), (uint8)(i * 7));
+    }));
+
+    // The tool window does not save (bSave = false), and neither do these requests.
+    FChannelPackerPackRequest PackRequest;
+    PackRequest.Red.Texture = Input.Get();
+    PackRequest.OutputPath = TestOutputPath;
+    PackRequest.OutputName = TEXT("T_LifetimeTest_Packed");
+    PackRequest.bSave = false;
+    const FChannelPackerResult PackResult = Pack(PackRequest);
+
+    FChannelPackerUnpackRequest UnpackRequest;
+    UnpackRequest.Source = Input.Get();
+    UnpackRequest.OutputPath = TestOutputPath;
+    UnpackRequest.BaseName = TEXT("T_LifetimeTest_Unpacked");
+    UnpackRequest.bSave = false;
+    const FChannelPackerResult UnpackResult = Unpack(UnpackRequest);
+
+    TArray<FString> OutputPaths = PackResult.OutputAssets;
+    OutputPaths.Append(UnpackResult.OutputAssets);
+    ON_SCOPE_EXIT
+    {
+        ReleaseOutputs(OutputPaths);
+    };
+    TestEqual(TEXT("Pack succeeds"), StatusToString(PackResult.Status), FString(TEXT("Succeeded")));
+    TestEqual(TEXT("Unpack succeeds"), StatusToString(UnpackResult.Status), FString(TEXT("Succeeded")));
+    if (!TestEqual(TEXT("Pack and unpack write five outputs"), OutputPaths.Num(), 5))
+    {
+        return false;
+    }
+
+    // An output in the root set would stay in memory for the rest of the session, even after the
+    // asset is deleted.
+    TArray<TWeakObjectPtr<UTexture2D>> Outputs;
+    for (const FString& Path : OutputPaths)
+    {
+        UTexture2D* Output = FindOutput(Path);
+        if (TestNotNull(FString::Printf(TEXT("%s exists"), *Path), Output))
+        {
+            TestFalse(FString::Printf(TEXT("%s is not in the root set"), *Path), Output->IsRooted());
+        }
+        Outputs.Add(Output);
+    }
+
+    // RF_Standalone keeps an unsaved asset through the editor's garbage collection (whose keep flag is RF_Standalone).
+    FTextureCompilingManager::Get().FinishAllCompilation();
+    CollectGarbage(RF_Standalone);
+    for (int32 Index = 0; Index < Outputs.Num(); ++Index)
+    {
+        TestTrue(FString::Printf(TEXT("%s survives garbage collection"), *OutputPaths[Index]), Outputs[Index].IsValid());
+    }
+
+    // Deleting an asset in the Content Browser clears RF_Standalone and RF_Public and collects
+    // garbage; that has to free the outputs.
+    for (const TWeakObjectPtr<UTexture2D>& Output : Outputs)
+    {
+        if (Output.IsValid())
+        {
+            Output->ClearFlags(RF_Standalone | RF_Public);
+        }
+    }
+    CollectGarbage(RF_Standalone);
+    for (int32 Index = 0; Index < Outputs.Num(); ++Index)
+    {
+        TestFalse(FString::Printf(TEXT("%s is freed once deleted"), *OutputPaths[Index]), Outputs[Index].IsValid());
+    }
+
     return true;
 }
 
