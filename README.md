@@ -27,7 +27,7 @@
 - **Invert Toggle**: Each channel slot includes an Invert checkbox. When enabled, the channel values are flipped (`255 - Value`), useful for conversions like Roughness to Smoothness without a separate texture.
 - **Preset Management**: Save, load, and share channel packing configurations via a preset dropdown. Built-in presets include ORM and MRA. Custom presets are persisted as JSON files in `Saved/TextureChannelPacker/Presets/`, making it easy to share configurations across a team.
 - **Extended Format Support**:
-  - Supports **16-bit Grayscale** and **32-bit Float (SDF)** source formats, ensuring high-precision data is processed correctly without "black texture" issues.
+  - Supports **16-bit** (grayscale and color) and **floating-point** (half and 32-bit, e.g. EXR and SDF) source formats, ensuring high-precision data is processed correctly without "black texture" issues.
 - **Output Configuration**:
   - **Non-Square Output**: Width and Height can be specified independently (up to 16384), enabling non-square packed textures for UI atlases and other use cases.
   - **Compression Settings**: Select from `Masks (Recommended)`, `Grayscale`, or `Default` via a dropdown menu.
@@ -69,12 +69,13 @@
 The tool supports a variety of source texture formats, ensuring compatibility with different workflows:
 
 - **8-bit**: `BGRA8`, `Gray8 (G8)` - Standard texture formats.
-- **16-bit**: `Gray16 (G16)` - Useful for **Heightmaps** requiring higher precision.
-- **Float**: `R16F`, `R32F`, `RGBA32F` - Useful for **SDFs (Signed Distance Fields)** and **LUTs**.
+- **16-bit**: `Gray16 (G16)`, `RGBA16` - Useful for **Heightmaps** requiring higher precision. `RGBA16` is 16-bit color, e.g. a 16-bit PNG, TIFF, or PSD exported from a texturing tool.
+- **Float**: `R16F`, `RGBA16F`, `R32F`, `RGBA32F` - Useful for **SDFs (Signed Distance Fields)** and **LUTs**. `RGBA16F` is half-float color, e.g. from an EXR file.
 
 ## Limitations
 
 - **Floating Point Textures**: Floating point textures (e.g., SDF, Heightmaps) are **clamped** to the `0.0 - 1.0` range during packing. Values outside this range will be clipped.
+- **8-bit Output**: Packed and unpacked textures hold 8 bits per channel, so 16-bit and floating point sources are reduced to 8 bits.
 
 ## Installation
 
@@ -214,7 +215,7 @@ The same operations are available to Editor Python (`unreal.TextureChannelPacker
 **A:** Yes, it now supports up to 16K resolution. The processing pipeline uses memory-optimized techniques to safely handle large assets. However, a memory consumption warning dialog will be displayed for resolutions exceeding 8K.
 
 **Q: What input formats are supported?**
-**A:** It supports standard formats (PNG, TGA, JPEG, PSD) as well as **16-bit Grayscale** and **32-bit Float (e.g., EXR)** formats, ensuring high precision for Heightmaps and SDFs.
+**A:** It supports standard formats (PNG, TGA, JPEG, PSD) as well as **16-bit** (grayscale and color) and **floating-point** (half and 32-bit, e.g., EXR) formats, so Heightmaps, SDFs, and 16-bit exports from texturing tools can be used directly. See [Supported Input Formats](#supported-input-formats).
 
 **Q: What does the Invert checkbox do?**
 **A:** It flips the channel values (`255 - Value`). This is useful for converting between Roughness and Smoothness, or inverting any mask without needing to edit the source texture.

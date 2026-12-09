@@ -10,7 +10,9 @@
 ## [Unreleased]
 
 ### 追加 (Added)
+- **16bit カラーと half float の入力に対応**: ソースが 16bit カラー（`RGBA16`。16bit の PNG、TIFF、PSD など）や half float のカラー（`RGBA16F`。EXR など）のテクスチャを、ツールウィンドウでもヘッドレスでも、パック・プレビュー・アンパックできるようになりました。これまではサポート外の形式として拒否されていました（`ErrorUnsupportedFormat`。パックの入力はスロットのデフォルト値で埋められていました）。ほかの高精度フォーマットと同じく出力はチャンネルあたり 8bit で、16bit の値は上位バイトを残し、浮動小数点の値は `0.0 - 1.0` にクランプされます。
 - **AI コーディングエージェント向けの指示をプラグインに同梱**: `.uplugin` の隣に `AGENTS.md`（ベンダー中立。Codex、Cursor、GitHub Copilot、Gemini CLI、Jules などが読みます）と、Claude Code 向けにそれを取り込むだけの `CLAUDE.md` を追加しました。プラグインの概要、ジョブファイルと Python API の唯一のリファレンスとして `Docs/Headless.md` を読むこと、ヘッドレスジョブを実行・確認する際の指針（ドライラン、上書きポリシー、安定したエラーコード、インストール済みプラグインを編集しない）をまとめています。プロジェクト自身のエージェント指示から参照させる方法は README に記載しました。
+- **自動テストの拡充**: `TextureChannelPacker.Core.*` で、グレースケールと浮動小数点の入力形式、未対応の形式、リサイズ、アンパックの上書きポリシー、出力名、圧縮設定、プリセットも検証するようにしました。新しい `TextureChannelPacker.Commandlet` と `TextureChannelPacker.Library` では、Commandlet（ジョブの解釈、結果ファイル、終了コード、`-DryRun`）と関数ライブラリを検証します。
 
 ## [1.10.0] - 2026-11-14
 
