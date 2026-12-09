@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.11.0] - 2026-12-09
 
 ### Added
 - **16-bit color and half-float inputs**: Textures whose source is 16-bit color (`RGBA16`, e.g. a 16-bit PNG, TIFF, or PSD) or half-float color (`RGBA16F`, e.g. an EXR) can now be packed, previewed, and unpacked, in the tool window and headless. Before, they were rejected as an unsupported format (`ErrorUnsupportedFormat`; a pack input was filled with its slot default). As with the other high-precision formats, the output holds 8 bits per channel: 16-bit values keep their high byte, and float values are clamped to `0.0 - 1.0`.

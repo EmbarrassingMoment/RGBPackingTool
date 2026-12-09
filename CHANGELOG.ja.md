@@ -7,7 +7,7 @@
 このフォーマットは [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) に基づいており、
 このプロジェクトは [Semantic Versioning](https://semver.org/spec/v2.0.0.html) に準拠しています。
 
-## [Unreleased]
+## [1.11.0] - 2026-12-09
 
 ### 追加 (Added)
 - **16bit カラーと half float の入力に対応**: ソースが 16bit カラー（`RGBA16`。16bit の PNG、TIFF、PSD など）や half float のカラー（`RGBA16F`。EXR など）のテクスチャを、ツールウィンドウでもヘッドレスでも、パック・プレビュー・アンパックできるようになりました。これまではサポート外の形式として拒否されていました（`ErrorUnsupportedFormat`。パックの入力はスロットのデフォルト値で埋められていました）。ほかの高精度フォーマットと同じく出力はチャンネルあたり 8bit で、16bit の値は上位バイトを残し、浮動小数点の値は `0.0 - 1.0` にクランプされます。
