@@ -254,7 +254,8 @@ bool FTextureChannelPackerCommandletTest::RunTest(const FString& Parameters)
             }
         }));
 
-    // Job 1: a package path as the source; a channel array exports exactly those channels.
+    // Job 1: a package path as the source; a channel array exports exactly those channels. Main()
+    // collects garbage after job 0, so this also checks that the run holds its unsaved outputs.
     TestEqual(TEXT("Job 1 outputs"), JsonJoinedStrings(JobResults[1], TEXT("outputs")), UnpackedRPath + TEXT(",") + UnpackedGPath);
     TestTrue(TEXT("Job 1 skips nothing"), JsonJoinedStrings(JobResults[1], TEXT("skippedUniformChannels")).IsEmpty());
     TestTrue(TEXT("Job 1 writes the red channel"), BytesMatch(ReadSourceBytes(FindOutput(UnpackedRPath)), TestPixels, [](int32 i) { return (uint8)(i * 16); }));
@@ -277,6 +278,13 @@ bool FTextureChannelPackerCommandletTest::RunTest(const FString& Parameters)
 
     // Job 6: the message names the unknown field.
     TestTrue(TEXT("Job 6 message names the unknown field"), JsonString(JobResults[6], TEXT("message")).Contains(TEXT("outputname"), ESearchCase::CaseSensitive));
+
+    // The run holds its unsaved outputs only until it ends; they are not left in the root set.
+    for (const FString& Path : TArray<FString>{ PackedPath, UnpackedRPath, UnpackedGPath })
+    {
+        const UTexture2D* Output = FindOutput(Path);
+        TestTrue(FString::Printf(TEXT("%s is still in memory after the run, not in the root set"), *Path), Output && !Output->IsRooted());
+    }
 
     // ---------------------------------------------------------
     // -DryRun forces a dry run on every job

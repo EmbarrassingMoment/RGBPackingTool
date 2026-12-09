@@ -159,6 +159,12 @@ struct FTextureProcessResult
 
 なお、作成された*出力アセット*自体は VRAM を消費します。`TC_Grayscale` は非圧縮の `PF_G8` になるため、8K のチャンネル1枚あたり約 67MB（＋ミップ）です。
 
+### 出力の寿命
+
+Pack と Unpack は、出力を `RF_Public | RF_Standalone` で作り、処理中だけ `TStrongObjectPtr` で保持します。出力をルートセットに入れることはありません。処理が終わったあとは、保存したかどうかにかかわらず、ほかのエディタのアセットと同じく `RF_Standalone` によってメモリに残ります。コンテンツブラウザで削除するとこのフラグが外れ、GC で解放されます。ルートセットに入れた出力は、削除してもエディタを閉じるまでメモリに残ってしまいます。
+
+Commandlet はメモリ使用量を一定に保つため、ジョブの合間に `RF_NoFlags` で GC を行います。このままでは保存していない出力も解放されるので、保存しないジョブの出力は実行が終わるまで Commandlet が保持し、後のジョブから使えるようにしています。どちらも `Core.Lifetime` と `Commandlet` のテストで確認しています。
+
 ## 拡張ポイント
 
 ### 新しい圧縮設定の追加
@@ -194,9 +200,9 @@ MyOption.DisplayNameJa = TEXT("新しい設定");
 |---|---|---|
 | `Core.Pack`、`Core.Unpack`、`Core.Validation`、`Core.Formats` | `TextureChannelPackerCoreTest.cpp` | パックとアンパックの出力、ドライラン、入力の検証、`RGBA16` / `RGBA16F` の入力 |
 | `Core.FormatsSingleChannel`、`Core.FormatsRGBA32F`、`Core.FormatsUnsupported`、`Core.Resize`、`Core.Utilities` | `TextureChannelPackerFormatTest.cpp` | そのほかの入力形式、未対応の形式、リサイズ、共有ヘルパー |
-| `Core.Overwrite`、`Core.Naming`、`Core.Compression` | `TextureChannelPackerOutputTest.cpp` | 上書きポリシー、出力名、圧縮設定と sRGB |
+| `Core.Overwrite`、`Core.Naming`、`Core.Compression`、`Core.Lifetime` | `TextureChannelPackerOutputTest.cpp` | 上書きポリシー、出力名、圧縮設定と sRGB、保存しない出力がルートセットに入らず削除で解放されること |
 | `Core.Presets`、`Library` | `TextureChannelPackerPresetTest.cpp` | プリセットとその JSON ファイル、`UTextureChannelPackerLibrary` |
-| `Commandlet` | `TextureChannelPackerCommandletTest.cpp` | ジョブの解釈、結果ファイル、終了コード、`-DryRun` |
+| `Commandlet` | `TextureChannelPackerCommandletTest.cpp` | ジョブの解釈、結果ファイル、終了コード、`-DryRun`、保存しない出力をジョブの合間も保持すること |
 | `Perf.Pack` | `TextureChannelPackerPerfTest.cpp` | パック処理とプレビューの所要時間の計測（`-TCPPerfIterations=N`） |
 
 テストを書くとき・変えるときの注意点:

@@ -159,6 +159,12 @@ Both unpack paths are designed so peak memory does not scale with the source's b
 
 Note that the *outputs* still consume VRAM once created: `TC_Grayscale` yields uncompressed `PF_G8`, so an 8K channel is ~67 MB plus mips.
 
+### Output Lifetime
+
+Pack and Unpack create each output with `RF_Public | RF_Standalone` and hold it with a `TStrongObjectPtr` only while the call runs; outputs are never added to the root set. Afterwards `RF_Standalone` keeps an output loaded like any other editor asset, whether or not it was saved, and deleting it in the Content Browser clears that flag so garbage collection frees it. A rooted output would stay in memory for the rest of the session even after it is deleted.
+
+The commandlet collects garbage with `RF_NoFlags` between jobs to keep memory flat, which would also free unsaved outputs. It therefore holds the outputs of jobs that do not save until the run ends, so later jobs can still use them. `Core.Lifetime` and `Commandlet` test both.
+
 ## Extension Points
 
 ### Adding New Compression Settings
@@ -194,9 +200,9 @@ All test names start with `TextureChannelPacker.`:
 |---|---|---|
 | `Core.Pack`, `Core.Unpack`, `Core.Validation`, `Core.Formats` | `TextureChannelPackerCoreTest.cpp` | Pack and unpack output, dry runs, input validation, `RGBA16` / `RGBA16F` sources |
 | `Core.FormatsSingleChannel`, `Core.FormatsRGBA32F`, `Core.FormatsUnsupported`, `Core.Resize`, `Core.Utilities` | `TextureChannelPackerFormatTest.cpp` | The other source formats, an unsupported format, resizing, the shared helpers |
-| `Core.Overwrite`, `Core.Naming`, `Core.Compression` | `TextureChannelPackerOutputTest.cpp` | Overwrite policies, output names, compression and sRGB |
+| `Core.Overwrite`, `Core.Naming`, `Core.Compression`, `Core.Lifetime` | `TextureChannelPackerOutputTest.cpp` | Overwrite policies, output names, compression and sRGB, unsaved outputs not rooted and freed once deleted |
 | `Core.Presets`, `Library` | `TextureChannelPackerPresetTest.cpp` | Presets and their JSON files, `UTextureChannelPackerLibrary` |
-| `Commandlet` | `TextureChannelPackerCommandletTest.cpp` | Job parsing, the result file, exit codes, `-DryRun` |
+| `Commandlet` | `TextureChannelPackerCommandletTest.cpp` | Job parsing, the result file, exit codes, `-DryRun`, unsaved outputs held between jobs |
 | `Perf.Pack` | `TextureChannelPackerPerfTest.cpp` | Timing of the pack pipeline and the preview (`-TCPPerfIterations=N`) |
 
 Notes for writing and changing tests:
