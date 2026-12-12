@@ -3,8 +3,8 @@
 # TextureChannelPacker
 
 [![Available on Fab](https://img.shields.io/badge/Fab-Available-0096FF?style=flat&logo=epicgames&logoColor=white)](https://www.fab.com/listings/7b231ecc-079f-45dc-9b8e-45dacc6b0771)
-[![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.5%20--%205.8-black?style=flat&logo=unrealengine&logoColor=white)](https://www.unrealengine.com/)
-[![Version](https://img.shields.io/badge/Version-1.10.0-brightgreen?style=flat)](CHANGELOG.ja.md)
+[![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.5%20--%205.9-black?style=flat&logo=unrealengine&logoColor=white)](https://www.unrealengine.com/)
+[![Version](https://img.shields.io/badge/Version-1.11.0-brightgreen?style=flat)](CHANGELOG.ja.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Win64%20%7C%20Mac%20%7C%20Linux-blue?style=flat)](RGBPackingTool/Plugins/TextureChannelPacker/TextureChannelPacker.uplugin)
 [![Sponsor](https://img.shields.io/badge/Sponsor-EmbarrassingMoment-ff69b4?style=flat&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/EmbarrassingMoment)
@@ -27,7 +27,7 @@
 - **反転トグル (Invert Toggle)**: 各チャンネルスロットに Invert チェックボックスを搭載。有効にするとチャンネル値が反転（`255 - Value`）され、別途テクスチャを用意せずに Roughness から Smoothness への変換などが可能です。
 - **プリセット管理**: チャンネルパッキングの構成をプリセットとして保存・読み込み・共有できるドロップダウンを搭載。組み込みプリセットとして ORM と MRA を用意。ユーザー作成のプリセットは `Saved/TextureChannelPacker/Presets/` に JSON ファイルとして保存され、チーム内での設定共有が容易です。
 - **拡張フォーマットサポート**:
-  - **16bit グレースケール** および **32bit Float (SDF)** のソースフォーマットをサポートしており、「テクスチャが真っ黒になる」問題を防ぎ、高精度なデータを正しく処理します。
+  - **16bit**（グレースケールとカラー）および **浮動小数点**（half と 32bit。EXR や SDF など）のソースフォーマットをサポートしており、「テクスチャが真っ黒になる」問題を防ぎ、高精度なデータを正しく処理します。
 - **出力設定**:
   - **非正方形テクスチャ対応**: 幅と高さを個別に指定可能（最大16384）。UIアトラスなどの非正方形パックテクスチャに対応します。
   - **圧縮設定**: ドロップダウンメニューから `Masks (推奨)`、`Grayscale`、`Default` を選択できます。
@@ -69,12 +69,13 @@
 このツールは多様なソーステクスチャ形式をサポートしており、様々なワークフローに対応しています。
 
 - **8-bit**: `BGRA8`, `Gray8 (G8)` - 標準的なテクスチャ形式。
-- **16-bit**: `Gray16 (G16)` - 高精度が必要な **ハイトマップ** に便利です。
-- **Float**: `R16F`, `R32F`, `RGBA32F` - **SDF (Signed Distance Fields)** や **LUT** に便利です。
+- **16-bit**: `Gray16 (G16)`, `RGBA16` - 高精度が必要な **ハイトマップ** に便利です。`RGBA16` は 16bit カラーで、テクスチャリングツールから書き出した 16bit の PNG、TIFF、PSD などがこれにあたります。
+- **Float**: `R16F`, `RGBA16F`, `R32F`, `RGBA32F` - **SDF (Signed Distance Fields)** や **LUT** に便利です。`RGBA16F` は half float のカラーで、EXR ファイルなどがこれにあたります。
 
 ## 制限事項
 
 - **浮動小数点テクスチャ**: 浮動小数点テクスチャ（SDFやハイトマップ等）は、パッキング時に **0.0 - 1.0 の範囲にクランプ（切り捨て）** されます。この範囲外の値はクリップされます。
+- **8bit 出力**: パック・アンパックの出力はチャンネルあたり 8bit のため、16bit や浮動小数点のソースは 8bit に落とされます。
 
 ## インストール方法
 
@@ -214,7 +215,7 @@ UnrealEditor-Cmd.exe MyProject.uproject -run=TextureChannelPacker -Job=jobs.json
 **A:** はい、最大16Kまで対応可能です。メモリ使用量を抑える最適化処理を実装していますが、8Kを超える場合はメモリ消費に関する警告ダイアログが表示されます。
 
 **Q: どのようなファイル形式に対応していますか？**
-**A:** Unreal Engineがインポートできる一般的な形式（PNG, TGA, JPEG, PSD）に加え、**16-bit グレースケール** や **32-bit Float (EXR等)** のハイトマップ・SDF画像もサポートしており、精度を落とさずに処理できます。
+**A:** Unreal Engineがインポートできる一般的な形式（PNG, TGA, JPEG, PSD）に加え、**16bit**（グレースケールとカラー）や **浮動小数点**（half と 32bit。EXR 等）の形式もサポートしており、ハイトマップや SDF、テクスチャリングツールから 16bit で書き出した画像もそのまま使えます。詳しくは[対応フォーマット](#対応フォーマット)を参照してください。
 
 **Q: Invert チェックボックスは何をしますか？**
 **A:** チャンネル値を反転（`255 - Value`）します。元のテクスチャを編集することなく、Roughness と Smoothness の変換やマスクの反転に利用できます。

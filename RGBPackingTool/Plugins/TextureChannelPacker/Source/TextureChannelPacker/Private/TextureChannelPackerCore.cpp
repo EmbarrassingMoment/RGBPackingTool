@@ -516,7 +516,10 @@ FChannelPackerResult Pack(const FChannelPackerPackRequest& Request, const FExecu
         return SetFailed(Result, *PackageErrorCode, PackageErrorMessage);
     }
 
-    UTexture2D* NewTexture = NewObject<UTexture2D>(Package, FName(*AssetName), RF_Public | RF_Standalone | RF_MarkAsRootSet);
+    // Held only during this call, not rooted: afterwards RF_Standalone keeps the asset loaded like
+    // any other editor asset, so deleting it frees it. The commandlet holds unsaved outputs itself.
+    TStrongObjectPtr<UTexture2D> NewTexturePtr(NewObject<UTexture2D>(Package, FName(*AssetName), RF_Public | RF_Standalone));
+    UTexture2D* NewTexture = NewTexturePtr.Get();
     NewTexture->Source.Init(Width, Height, 1, 1, TSF_BGRA8);
 
     {
@@ -597,9 +600,6 @@ FChannelPackerResult Pack(const FChannelPackerPackRequest& Request, const FExecu
         {
             return SetFailed(Result, TEXT("ErrorSaveFailed"), MakeSaveFailedMessage(PackageName));
         }
-
-        // Saved, so the asset no longer needs pinning: long batch runs can garbage-collect it.
-        NewTexture->RemoveFromRoot();
     }
 
     Result.Status = EChannelPackerStatus::Succeeded;
@@ -922,7 +922,9 @@ FChannelPackerResult Unpack(const FChannelPackerUnpackRequest& Request, const FE
             continue;
         }
 
-        UTexture2D* NewTexture = NewObject<UTexture2D>(Package, FName(*AssetName), RF_Public | RF_Standalone | RF_MarkAsRootSet);
+        // Held only during this iteration, not rooted (see Pack).
+        TStrongObjectPtr<UTexture2D> NewTexturePtr(NewObject<UTexture2D>(Package, FName(*AssetName), RF_Public | RF_Standalone));
+        UTexture2D* NewTexture = NewTexturePtr.Get();
 
         NewTexture->Source.Init(SrcWidth, SrcHeight, 1, 1, TSF_G8);
         uint8* MipData = NewTexture->Source.LockMip(0);
@@ -950,9 +952,6 @@ FChannelPackerResult Unpack(const FChannelPackerUnpackRequest& Request, const FE
                 AddWarning(Result, TEXT("ErrorSaveFailed"), GChannelLetters[ChannelIndex], MakeSaveFailedMessage(PackageName));
                 continue;
             }
-
-            // Saved, so the asset no longer needs pinning: long batch runs can garbage-collect it.
-            NewTexture->RemoveFromRoot();
         }
         Result.OutputAssets.Add(PackageName + TEXT(".") + AssetName);
     }

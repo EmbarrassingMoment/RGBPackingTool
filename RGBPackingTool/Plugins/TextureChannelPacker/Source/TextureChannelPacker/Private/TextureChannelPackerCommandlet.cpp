@@ -11,6 +11,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace
@@ -415,6 +416,18 @@ namespace
         return Result;
     }
 
+    /** Adds the outputs a job reports that are in memory to OutHeld, so they outlive garbage collection. */
+    void HoldOutputs(const FChannelPackerResult& Result, TArray<TStrongObjectPtr<UObject>>& OutHeld)
+    {
+        for (const FString& ObjectPath : Result.OutputAssets)
+        {
+            if (UObject* Output = FindObject<UObject>(nullptr, *ObjectPath))
+            {
+                OutHeld.Emplace(Output);
+            }
+        }
+    }
+
     TArray<TSharedPtr<FJsonValue>> ToJsonStringArray(const TArray<FString>& Strings)
     {
         TArray<TSharedPtr<FJsonValue>> Values;
@@ -555,11 +568,16 @@ int32 UTextureChannelPackerCommandlet::Main(const FString& Params)
     TArray<TSharedPtr<FJsonValue>> Results;
     int32 NumFailed = 0;
 
+    // Outputs of jobs that do not save exist only in memory. Hold them for the whole run so the
+    // garbage collection between jobs keeps them and later jobs can use them.
+    TArray<TStrongObjectPtr<UObject>> UnsavedOutputs;
+
     for (int32 Index = 0; Index < Jobs->Num(); ++Index)
     {
         FString Mode;
         FChannelPackerResult Result;
         FString ParseError;
+        bool bWroteUnsaved = false;
 
         const TSharedPtr<FJsonObject>* Job = nullptr;
         if (!(*Jobs)[Index].IsValid() || !(*Jobs)[Index]->TryGetObject(Job) || !Job || !Job->IsValid())
@@ -572,16 +590,16 @@ int32 UTextureChannelPackerCommandlet::Main(const FString& Params)
             if (Mode == TEXT("pack"))
             {
                 FChannelPackerPackRequest Request;
-                Result = ParsePackJob(**Job, bForceDryRun, Request, ParseError)
-                    ? TextureChannelPackerCore::Pack(Request)
-                    : MakeInvalidJobResult(ParseError);
+                const bool bParsed = ParsePackJob(**Job, bForceDryRun, Request, ParseError);
+                Result = bParsed ? TextureChannelPackerCore::Pack(Request) : MakeInvalidJobResult(ParseError);
+                bWroteUnsaved = bParsed && !Request.bSave && !Request.bDryRun;
             }
             else if (Mode == TEXT("unpack"))
             {
                 FChannelPackerUnpackRequest Request;
-                Result = ParseUnpackJob(**Job, bForceDryRun, Request, ParseError)
-                    ? TextureChannelPackerCore::Unpack(Request)
-                    : MakeInvalidJobResult(ParseError);
+                const bool bParsed = ParseUnpackJob(**Job, bForceDryRun, Request, ParseError);
+                Result = bParsed ? TextureChannelPackerCore::Unpack(Request) : MakeInvalidJobResult(ParseError);
+                bWroteUnsaved = bParsed && !Request.bSave && !Request.bDryRun;
             }
             else
             {
@@ -600,9 +618,13 @@ int32 UTextureChannelPackerCommandlet::Main(const FString& Params)
 
         Results.Add(MakeShared<FJsonValueObject>(ResultToJson(Index, Mode, Result)));
 
-        // Saved outputs are unpinned by the core and loaded inputs are not referenced any more, so
-        // collect them between jobs to keep memory flat over long job files. Unsaved outputs stay
-        // rooted and therefore remain available to later jobs.
+        if (bWroteUnsaved)
+        {
+            HoldOutputs(Result, UnsavedOutputs);
+        }
+
+        // Saved outputs and loaded inputs are not referenced any more, so collect them between jobs
+        // to keep memory flat over long job files. Unsaved outputs are held in UnsavedOutputs.
         CollectGarbage(RF_NoFlags);
     }
 

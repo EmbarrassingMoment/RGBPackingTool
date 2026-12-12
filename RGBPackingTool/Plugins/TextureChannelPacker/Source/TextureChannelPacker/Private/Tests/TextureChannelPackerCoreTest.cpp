@@ -4,10 +4,9 @@
 
 #include "TextureChannelPackerCore.h"
 #include "TextureChannelPackerShared.h"
+#include "TextureChannelPackerTestUtils.h"
 #include "Engine/Texture2D.h"
-#include "TextureCompiler.h"
-#include "UObject/Package.h"
-#include "UObject/UObjectGlobals.h"
+#include "Math/Float16.h"
 #include "UObject/StrongObjectPtr.h"
 
 /**
@@ -24,62 +23,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerCoreUnpackTest, "TextureCh
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerCoreValidationTest, "TextureChannelPacker.Core.Validation",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTextureChannelPackerCoreFormatsTest, "TextureChannelPacker.Core.Formats",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-namespace
-{
-    constexpr int32 TestSize = 4;
-    constexpr int32 TestPixels = TestSize * TestSize;
-    const TCHAR* const TestOutputPath = TEXT("/Game/TCPCoreTest");
-
-    /** Creates a transient TestSize x TestSize BGRA8 texture; PixelFn gives the color of each pixel index. */
-    UTexture2D* MakeBGRA8Texture(const TCHAR* Name, TFunctionRef<FColor(int32)> PixelFn)
-    {
-        UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName(Name)), RF_Transient);
-        Texture->Source.Init(TestSize, TestSize, 1, 1, TSF_BGRA8);
-
-        uint8* Data = Texture->Source.LockMip(0);
-        if (Data)
-        {
-            for (int32 Index = 0; Index < TestPixels; ++Index)
-            {
-                const FColor Color = PixelFn(Index);
-                Data[Index * 4 + 0] = Color.B;
-                Data[Index * 4 + 1] = Color.G;
-                Data[Index * 4 + 2] = Color.R;
-                Data[Index * 4 + 3] = Color.A;
-            }
-        }
-        Texture->Source.UnlockMip(0);
-        return Texture;
-    }
-
-    UTexture2D* FindOutput(const FString& ObjectPath)
-    {
-        return FindObject<UTexture2D>(nullptr, *ObjectPath);
-    }
-
-    /** Releases output assets created by a test so reruns start clean. */
-    void ReleaseOutputs(const TArray<FString>& ObjectPaths)
-    {
-        FTextureCompilingManager::Get().FinishAllCompilation();
-        for (const FString& ObjectPath : ObjectPaths)
-        {
-            UTexture2D* Texture = FindOutput(ObjectPath);
-            if (!Texture)
-            {
-                continue;
-            }
-            UPackage* Package = Texture->GetPackage();
-            Texture->RemoveFromRoot();
-            Texture->ClearFlags(RF_Standalone | RF_Public);
-            Texture->MarkAsGarbage();
-            Package->ClearFlags(RF_Standalone);
-            Package->SetDirtyFlag(false);
-            Package->MarkAsGarbage();
-        }
-        CollectGarbage(RF_NoFlags);
-    }
-}
+using namespace TextureChannelPackerTests;
 
 bool FTextureChannelPackerCorePackTest::RunTest(const FString& Parameters)
 {
@@ -202,6 +149,9 @@ bool FTextureChannelPackerCoreUnpackTest::RunTest(const FString& Parameters)
         }
         TestEqual(TEXT("Output is G8"), (int32)Output->Source.GetFormat(), (int32)TSF_G8);
         TestEqual(TEXT("Output uses Grayscale compression"), (int32)Output->CompressionSettings, (int32)TC_Grayscale);
+        // A new texture starts as sRGB, and the engine does not turn it off for Grayscale
+        // compression, so this checks the unpacker's own setting.
+        TestFalse(TEXT("Unpacked output is linear"), (bool)Output->SRGB);
         if (const uint8* Bytes = Output->Source.LockMipReadOnly(0))
         {
             bool bAllMatch = true;
@@ -327,6 +277,157 @@ bool FTextureChannelPackerCoreValidationTest::RunTest(const FString& Parameters)
                 == TArray<int32>({ 0, 1, 2, 3 }));
     }
 
+    return true;
+}
+
+bool FTextureChannelPackerCoreFormatsTest::RunTest(const FString& Parameters)
+{
+    using namespace TextureChannelPackerCore;
+
+    // 16-bit integer RGBA input (e.g. a 16-bit color PNG). Each channel stores its expected 8-bit
+    // value in the high byte, which is all the conversion keeps; the low bytes are filler that must
+    // be dropped. G uses the exact widening of an 8-bit image (v * 257), which must read back as v.
+    auto Expected16 = [](int32 Channel, int32 i) -> uint8
+    {
+        switch (Channel)
+        {
+        case 0:  return (uint8)(i * 16);
+        case 1:  return (uint8)(255 - i);
+        case 2:  return (uint8)(i * 17);
+        default: return (uint8)(200 - i * 8);
+        }
+    };
+    TStrongObjectPtr<UTexture2D> Tex16(MakeTexture(TEXT("T_FormatTest_RGBA16"), TSF_RGBA16, [&Expected16](uint8* Data)
+    {
+        const uint16 LowBytes[4] = { 0xFF, 0x00, 0x00, 0x80 };
+        uint16* Pixels = (uint16*)Data;
+        for (int32 i = 0; i < TestPixels; ++i)
+        {
+            for (int32 Channel = 0; Channel < 4; ++Channel)
+            {
+                const uint16 High = Expected16(Channel, i);
+                const uint16 Low = Channel == 1 ? High : LowBytes[Channel];
+                Pixels[i * 4 + Channel] = (uint16)((High << 8) | Low);
+            }
+        }
+    }));
+
+    // Half-float RGBA input (e.g. an EXR). The values are exact in half precision, so the 8-bit
+    // result of trunc(clamp(v * 255)) is known exactly; B runs from -2 to 1.75 to cover the clamp
+    // at both ends.
+    auto HalfValue = [](int32 Channel, int32 i) -> float
+    {
+        switch (Channel)
+        {
+        case 0:  return i / 16.0f;
+        case 1:  return 1.0f - i / 16.0f;
+        case 2:  return (i - 8) / 4.0f;
+        default: return 0.5f + i / 32.0f;
+        }
+    };
+    auto ExpectedHalf = [](int32 Channel, int32 i) -> uint8
+    {
+        switch (Channel)
+        {
+        case 0:  return (uint8)((i * 255) / 16);
+        case 1:  return (uint8)(((16 - i) * 255) / 16);
+        case 2:  return (uint8)FMath::Clamp(((i - 8) * 255) / 4, 0, 255);
+        default: return (uint8)(((16 + i) * 255) / 32);
+        }
+    };
+    TStrongObjectPtr<UTexture2D> TexHalf(MakeTexture(TEXT("T_FormatTest_RGBA16F"), TSF_RGBA16F, [&HalfValue](uint8* Data)
+    {
+        FFloat16* Pixels = (FFloat16*)Data;
+        for (int32 i = 0; i < TestPixels; ++i)
+        {
+            for (int32 Channel = 0; Channel < 4; ++Channel)
+            {
+                Pixels[i * 4 + Channel] = FFloat16(HalfValue(Channel, i));
+            }
+        }
+    }));
+
+    // Pack: the source channel selection must follow the R, G, B, A order of both formats.
+    FChannelPackerPackRequest Request;
+    Request.Red.Texture = Tex16.Get();
+    Request.Red.SourceChannel = EChannelPackerChannel::Red;
+    Request.Green.Texture = Tex16.Get();
+    Request.Green.SourceChannel = EChannelPackerChannel::Alpha;
+    Request.Blue.Texture = TexHalf.Get();
+    Request.Blue.SourceChannel = EChannelPackerChannel::Blue;
+    Request.Alpha.Texture = TexHalf.Get();
+    Request.Alpha.SourceChannel = EChannelPackerChannel::Green;
+    Request.OutputPath = TestOutputPath;
+    Request.OutputName = TEXT("T_FormatTest_Packed");
+    Request.bSave = false;
+
+    const FChannelPackerResult PackResult = Pack(Request);
+    TestEqual(TEXT("Pack from RGBA16 and RGBA16F succeeds"), StatusToString(PackResult.Status), FString(TEXT("Succeeded")));
+    TestEqual(TEXT("Both formats are read without warnings"), PackResult.Warnings.Num(), 0);
+
+    const FString PackedPath = FString(TestOutputPath) + TEXT("/T_FormatTest_Packed.T_FormatTest_Packed");
+    TArray<FString> CreatedPaths = { PackedPath };
+
+    const TArray<uint8> PackedBytes = ReadSourceBytes(FindOutput(PackedPath));
+    TestEqual(TEXT("Packed texture holds TestSize x TestSize BGRA8 pixels"), PackedBytes.Num(), TestPixels * 4);
+    if (PackedBytes.Num() == TestPixels * 4)
+    {
+        bool bAllMatch = true;
+        for (int32 i = 0; i < TestPixels; ++i)
+        {
+            // BGRA8 layout: [B, G, R, A]
+            bAllMatch &= PackedBytes[i * 4 + 2] == Expected16(0, i);    // R <- RGBA16 Red
+            bAllMatch &= PackedBytes[i * 4 + 1] == Expected16(3, i);    // G <- RGBA16 Alpha
+            bAllMatch &= PackedBytes[i * 4 + 0] == ExpectedHalf(2, i);  // B <- RGBA16F Blue
+            bAllMatch &= PackedBytes[i * 4 + 3] == ExpectedHalf(1, i);  // A <- RGBA16F Green
+        }
+        TestTrue(TEXT("Packed pixels match the RGBA16 and RGBA16F inputs"), bAllMatch);
+    }
+
+    // Unpack: every channel of both formats comes out as a G8 asset with the expected values.
+    struct FUnpackCase
+    {
+        const TCHAR* BaseName;
+        UTexture2D* Source;
+        TFunction<uint8(int32, int32)> Expected;
+    };
+    const FUnpackCase UnpackCases[] =
+    {
+        { TEXT("T_FormatTest_FromRGBA16"),  Tex16.Get(),   Expected16 },
+        { TEXT("T_FormatTest_FromRGBA16F"), TexHalf.Get(), ExpectedHalf },
+    };
+    const TCHAR* const ChannelLetters[4] = { TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A") };
+
+    for (const FUnpackCase& Case : UnpackCases)
+    {
+        FChannelPackerUnpackRequest UnpackRequest;
+        UnpackRequest.Source = Case.Source;
+        UnpackRequest.bSkipUniformChannels = false;
+        UnpackRequest.OutputPath = TestOutputPath;
+        UnpackRequest.BaseName = Case.BaseName;
+        UnpackRequest.bSave = false;
+
+        const FChannelPackerResult UnpackResult = Unpack(UnpackRequest);
+        TestEqual(*FString::Printf(TEXT("Unpack to %s succeeds"), Case.BaseName), StatusToString(UnpackResult.Status), FString(TEXT("Succeeded")));
+        TestEqual(*FString::Printf(TEXT("Unpack to %s writes four outputs"), Case.BaseName), UnpackResult.OutputAssets.Num(), 4);
+
+        for (int32 Channel = 0; Channel < 4; ++Channel)
+        {
+            const FString AssetName = FString::Printf(TEXT("%s_%s"), Case.BaseName, ChannelLetters[Channel]);
+            const FString ObjectPath = FString::Printf(TEXT("%s/%s.%s"), TestOutputPath, *AssetName, *AssetName);
+            CreatedPaths.Add(ObjectPath);
+
+            const TArray<uint8> Bytes = ReadSourceBytes(FindOutput(ObjectPath));
+            bool bAllMatch = Bytes.Num() == TestPixels;
+            for (int32 i = 0; bAllMatch && i < TestPixels; ++i)
+            {
+                bAllMatch = Bytes[i] == Case.Expected(Channel, i);
+            }
+            TestTrue(*FString::Printf(TEXT("%s matches source channel %s"), *AssetName, ChannelLetters[Channel]), bAllMatch);
+        }
+    }
+
+    ReleaseOutputs(CreatedPaths);
     return true;
 }
 

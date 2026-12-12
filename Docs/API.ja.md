@@ -128,7 +128,7 @@ struct FTextureProcessResult
 
 2.  **処理 (並列スレッド)**
     -   `ParallelFor` を使用して、全4チャンネルに対して `ProcessTextureSourceData` を並行して実行します。
-    -   **チャンネル抽出**: `ExtractChannelToG8` が `VisitChannelSampler` を通してロック中のミップから選択チャンネルを直接読み出し（行ごとに1タスク、内側は素直なループ）、1バイト/ピクセルのバッファを生成します。`TSF_BGRA8` (選択したソースチャンネル、デフォルトは Red), `TSF_G8` (グレースケール), `TSF_G16` (16bit グレースケール), および Float 形式 (`TSF_R16F`, `TSF_R32F`, `TSF_RGBA32F`) をサポートします。すべて 8bit `uint8` に変換されます。
+    -   **チャンネル抽出**: `ExtractChannelToG8` が `VisitChannelSampler` を通してロック中のミップから選択チャンネルを直接読み出し（行ごとに1タスク、内側は素直なループ）、1バイト/ピクセルのバッファを生成します。`TSF_BGRA8` (選択したソースチャンネル、デフォルトは Red), `TSF_RGBA16` (16bit カラー), `TSF_G8` (グレースケール), `TSF_G16` (16bit グレースケール), および Float 形式 (`TSF_R16F`, `TSF_RGBA16F`, `TSF_R32F`, `TSF_RGBA32F`) をサポートします。すべて 8bit `uint8` に変換されます。16bit の整数形式は上位バイトを残し、Float 形式は 255 倍して 0〜255 にクランプします。
     -   **リサイズ**: 入力解像度が `TargetWidth` や `TargetHeight` と異なる場合、抽出済みの 8bit チャンネルを `FImageCore::ResizeImage`（Box フィルタ、マルチスレッド）でリサイズします。フィルタはチャンネルごとに独立な線形演算なので抽出後にリサイズしても結果は同一で、4チャンネルを `FColor` のままリサイズする場合の 1/4 の計算量で済みます。
     -   空のスロット（またはサポート外フォーマット）は空の結果を返し、再構築ステップがスロットのデフォルト値（R/G/B は 0、Alpha は 255）で埋めます。
     -   4つの結果が揃った時点でソースのロックを解放します。
@@ -159,6 +159,12 @@ struct FTextureProcessResult
 
 なお、作成された*出力アセット*自体は VRAM を消費します。`TC_Grayscale` は非圧縮の `PF_G8` になるため、8K のチャンネル1枚あたり約 67MB（＋ミップ）です。
 
+### 出力の寿命
+
+Pack と Unpack は、出力を `RF_Public | RF_Standalone` で作り、処理中だけ `TStrongObjectPtr` で保持します。出力をルートセットに入れることはありません。処理が終わったあとは、保存したかどうかにかかわらず、ほかのエディタのアセットと同じく `RF_Standalone` によってメモリに残ります。コンテンツブラウザで削除するとこのフラグが外れ、GC で解放されます。ルートセットに入れた出力は、削除してもエディタを閉じるまでメモリに残ってしまいます。
+
+Commandlet はメモリ使用量を一定に保つため、ジョブの合間に `RF_NoFlags` で GC を行います。このままでは保存していない出力も解放されるので、保存しないジョブの出力は実行が終わるまで Commandlet が保持し、後のジョブから使えるようにしています。どちらも `Core.Lifetime` と `Commandlet` のテストで確認しています。
+
 ## 拡張ポイント
 
 ### 新しい圧縮設定の追加
@@ -170,10 +176,39 @@ MyOption.CompressionSetting = TC_HDR; // 適用する TextureCompressionSettings
 MyOption.DisplayNameEn = TEXT("My New Setting");
 MyOption.DisplayNameJa = TEXT("新しい設定");
 ```
-これ以外の変更は不要です。ドロップダウンはこの一覧から作られ、ヘッドレスの呼び出し側も `InternalName` で指定できます（`"compression": "MyNewSetting"`）。
+ドロップダウンはこの一覧から作られ、ヘッドレスの呼び出し側も `InternalName` で指定できます（`"compression": "MyNewSetting"`）。`TextureChannelPacker.Core.Compression` テストは選択肢の一覧と順序をそのまま検証しているので、その期待値にも追加してください（[テスト](#テスト) を参照）。
 
 ### 新しい入力フォーマットのサポート
-`TextureChannelPackerShared.h` の `VisitChannelSampler` に case を追加し、追加の `ETextureSourceFormat` 型 (例: `TSF_BC1`) を処理できるようにします。パック・アンパックの両パスが自動的にこれを利用します。
+`TextureChannelPackerShared.h` の `VisitChannelSampler` に case を追加し、追加の `ETextureSourceFormat` 型 (例: `TSF_BC1`) を処理できるようにします。パック・アンパックの両パスが自動的にこれを利用します。`TextureChannelPacker.Core.Formats` にならって、その形式からのパックとアンパックのテストも追加してください。`Core.FormatsUnsupported` は未対応形式の例として `TSF_BGRE8` を使っているので、この形式に対応する場合は別の形式に変えてください。
 
 ### ローカリゼーション (多言語対応)
 モジュールは `LOCTEXT_NAMESPACE` とヘルパー関数 `GetLocalizedMessage` を使用して、英語と日本語をサポートしています。新しいユーザー向けの文字列はすべて、このパターンを使用してバイリンガルサポートを維持する必要があります。
+
+## テスト
+
+自動テストは `Private/Tests/` にあり、`WITH_DEV_AUTOMATION_TESTS` が有効なとき（エディタの Development ビルドなど）だけコンパイルされます。リポジトリのルートから、次のコマンドでヘッドレス実行できます。
+
+```
+<UE>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe RGBPackingTool/RGBPackingTool.uproject -ExecCmds="Automation RunTests TextureChannelPacker; Quit" -TestExit="Automation Test Queue Empty" -unattended -nopause -nosplash -NullRHI -nosound -stdout
+```
+
+`RunTests TextureChannelPacker.Core` とすると、コアのテストだけを実行します。ログにはテストごとに `Test Completed. Result={Success}` の行が出ます。失敗したテストは `Result={Fail}` となり、その後に失敗したアサーションが続きます。
+
+テスト名はすべて `TextureChannelPacker.` で始まります。
+
+| テスト | ファイル | 検証内容 |
+|---|---|---|
+| `Core.Pack`、`Core.Unpack`、`Core.Validation`、`Core.Formats` | `TextureChannelPackerCoreTest.cpp` | パックとアンパックの出力、ドライラン、入力の検証、`RGBA16` / `RGBA16F` の入力 |
+| `Core.FormatsSingleChannel`、`Core.FormatsRGBA32F`、`Core.FormatsUnsupported`、`Core.Resize`、`Core.Utilities` | `TextureChannelPackerFormatTest.cpp` | そのほかの入力形式、未対応の形式、リサイズ、共有ヘルパー |
+| `Core.Overwrite`、`Core.Naming`、`Core.Compression`、`Core.Lifetime` | `TextureChannelPackerOutputTest.cpp` | 上書きポリシー、出力名、圧縮設定と sRGB、保存しない出力がルートセットに入らず削除で解放されること |
+| `Core.Presets`、`Library` | `TextureChannelPackerPresetTest.cpp` | プリセットとその JSON ファイル、`UTextureChannelPackerLibrary` |
+| `Commandlet` | `TextureChannelPackerCommandletTest.cpp` | ジョブの解釈、結果ファイル、終了コード、`-DryRun`、保存しない出力をジョブの合間も保持すること |
+| `Perf.Pack` | `TextureChannelPackerPerfTest.cpp` | パック処理とプレビューの所要時間の計測（`-TCPPerfIterations=N`） |
+
+テストを書くとき・変えるときの注意点:
+
+*   **後片付け**: テストは小さな一時テクスチャを使い、出力は `/Game/TCPCoreTest` にメモリ上だけ作ります（`bSave = false` かドライラン）。アセットは保存されません。例外は `Core.Presets` で、`Saved/TextureChannelPacker/Presets/TCPAutomationTest_User.json` を書いて最後に消します。このファイルがすでにある場合は、触らずにテストを失敗させます。`Commandlet` はジョブファイルと結果ファイルを自動テスト用の一時フォルダに作り、最後に消します。
+*   **共有ヘルパー**: `MakeTexture`、`ReadSourceBytes`、`ReleaseOutputs` などのヘルパーは、`TextureChannelPackerTestUtils.h` の名前空間 `TextureChannelPackerTests` にあります。新しいヘルパーもここに追加してください。ユニティビルドではテストファイルがまとめてコンパイルされるため、ファイルごとの無名名前空間に同じ名前のヘルパーがあると衝突します。
+*   **正確な期待値**: 出力の全バイトが事前に計算できる入力を使い、全バイトを比較しています。
+*   **一覧を固定しているテスト**: `Core.Compression` は圧縮設定の選択肢を、`Core.Presets` は 3 つの組み込みプリセットをそのまま検証し、`Core.FormatsUnsupported` は未対応形式として `TSF_BGRE8` を使っています。これらの一覧を変えたときはテストも更新してください。
+*   **sRGB**: `TC_Masks` ではエンジン自身が（`PostEditChange` の中で）sRGB をオフにするため、プラグインの `SRGB = false` がなくても Masks の出力の sRGB チェックは通ります。`SRGB = false` の抜けを検出するのは、`Core.Compression`（Grayscale と Default）と `Core.Unpack`（Grayscale）のチェックです。

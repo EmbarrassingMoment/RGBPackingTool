@@ -7,10 +7,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.11.0] - 2026-12-09
 
 ### Added
+- **Unreal Engine 5.9**: Fab now also offers a UE 5.9 build. Supported versions are now 5.5 / 5.6 / 5.7 / 5.8 / 5.9. The sample project still targets UE 5.8.
+- **16-bit color and half-float inputs**: Textures whose source is 16-bit color (`RGBA16`, e.g. a 16-bit PNG, TIFF, or PSD) or half-float color (`RGBA16F`, e.g. an EXR) can now be packed, previewed, and unpacked, in the tool window and headless. Before, they were rejected as an unsupported format (`ErrorUnsupportedFormat`; a pack input was filled with its slot default). As with the other high-precision formats, the output holds 8 bits per channel: 16-bit values keep their high byte, and float values are clamped to `0.0 - 1.0`.
 - **Instructions for AI coding agents ship inside the plugin**: `AGENTS.md` (vendor-neutral, read by Codex, Cursor, GitHub Copilot, Gemini CLI, Jules, and others) and a `CLAUDE.md` that imports it for Claude Code, next to the `.uplugin`. They summarize what the plugin does, point the agent at `Docs/Headless.md` as the only reference for the job file and Python API, and give the rules of thumb for running and checking headless jobs (dry run, overwrite policy, stable error codes, do not edit the installed plugin). The README explains how to point a project's own agent instructions at them.
+- **More automation tests**: `TextureChannelPacker.Core.*` now also covers the grayscale and floating-point source formats, unsupported formats, resizing, unpack overwrite policies, output naming, compression, and presets. The new `TextureChannelPacker.Commandlet` and `TextureChannelPacker.Library` tests cover the commandlet (job parsing, result file, exit codes, `-DryRun`) and the function library.
+
+### Fixed
+- **Deleted textures stayed in memory**: Textures created with Pack or Unpack in the tool window, which leaves them unsaved, were kept in the root set. After you deleted one in the Content Browser, it stayed in memory, source data included, until the editor closed. Headless jobs with `save` off, and jobs whose save failed, had the same problem. Outputs are now ordinary assets that are freed when deleted. The commandlet still keeps the outputs of jobs that do not save until the run ends, so later jobs can use them.
 
 ## [1.10.0] - 2026-11-14
 
