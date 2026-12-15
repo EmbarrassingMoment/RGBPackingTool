@@ -1,3 +1,5 @@
+// Copyright (c) 2026 EmbarrassingMoment.
+
 using UnrealBuildTool;
 
 public class TextureChannelPacker : ModuleRules

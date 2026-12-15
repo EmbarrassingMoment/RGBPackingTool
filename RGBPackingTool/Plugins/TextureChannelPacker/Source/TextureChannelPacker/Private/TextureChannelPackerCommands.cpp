@@ -1,3 +1,5 @@
+// Copyright (c) 2026 EmbarrassingMoment.
+
 #include "TextureChannelPackerCommands.h"
 #include "Styling/AppStyle.h"
 

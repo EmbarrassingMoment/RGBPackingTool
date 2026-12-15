@@ -1,3 +1,5 @@
+// Copyright (c) 2026 EmbarrassingMoment.
+
 #include "TextureChannelPackerCommandlet.h"
 #include "TextureChannelPackerCore.h"
 #include "TextureChannelPackerShared.h"
