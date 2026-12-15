@@ -14,6 +14,8 @@
 - UE 5.5〜5.9 をサポートし、開発とテストは 5.8 で行います。コードは 5.5 でもビルドできる必要があるので、新しい API を使うときは 5.5 にあるか確認してください。
 - [Epic Games の C++ コーディング規約](https://dev.epicgames.com/documentation/en-us/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine) に従います。
 - 新しいクラスを使うときは、それが属するモジュールを確認し、`TextureChannelPacker.Build.cs` の依存モジュールに足してください。
+- プラグインのソースファイル（`.h` / `.cpp` / `.Build.cs`）は、1 行目に `// Copyright (c) 2026 EmbarrassingMoment.` を書きます。Fab の審査で必須です。
+- `.uplugin` の `FabURL`（Fab の出品ページへのリンク）は Fab の審査で必須なので、消したり空にしたりしないでください。
 
 ## ドキュメント
 
