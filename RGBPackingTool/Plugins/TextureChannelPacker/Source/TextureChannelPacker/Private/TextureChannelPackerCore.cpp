@@ -1,3 +1,5 @@
+// Copyright (c) 2026 EmbarrassingMoment.
+
 #include "TextureChannelPackerCore.h"
 #include "TextureChannelPackerShared.h"
 #include "Engine/Texture2D.h"

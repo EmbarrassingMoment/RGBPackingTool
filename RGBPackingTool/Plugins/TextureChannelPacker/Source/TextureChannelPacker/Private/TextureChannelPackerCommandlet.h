@@ -1,3 +1,5 @@
+// Copyright (c) 2026 EmbarrassingMoment.
+
 #pragma once
 
 #include "CoreMinimal.h"

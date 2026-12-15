@@ -1,3 +1,5 @@
+// Copyright (c) 2026 EmbarrassingMoment.
+
 #include "TextureChannelPackerShared.h"
 #include "Engine/Texture2D.h"
 // FTexturePlatformData lives in a dedicated header on newer engine versions but is
